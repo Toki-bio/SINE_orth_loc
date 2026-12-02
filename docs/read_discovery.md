@@ -50,7 +50,12 @@ loci homozygous in every sample.
 - Real truth: simulate 2x150 reads from hap2 (`rhi2`) and run discovery against hap1 (`rhi`); the truth is the SINE_orth_loc
   rhi x rhi2 comparison (copies present in hap2, absent in hap1). Report recall and false calls per threshold.
 
-## Parameters (owner to set; the control measures them)
+- Further real controls (owner, 2026-12-02), any individual with short reads AND both haplotypes assembled, truth from
+  SINE_orth_loc between its haplotypes: *Darevskia* (hybrid parthenogens, phased subgenomes; Illumina on
+  KIT `/data/V/toki/Darevskia_reads/`; existing 7-genome SINE_orth_loc v2 runs), other bats, talpids, *Sicista trizona*
+  (hap1/hap2 on therioserver). Which ones: to choose after the toy.
+
+## Parameters (owner approved the proposed values 2026-12-02; the control measures them)
 
 | name | proposed | meaning |
 | :- | :- | :- |
