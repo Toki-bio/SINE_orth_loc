@@ -19,8 +19,10 @@ def load_calls(path, fmt):
             continue
         f = line.rstrip('\n').split('\t')
         if fmt == 'temp2':
-            te = f[3].split(':')
-            calls.append(dict(chrom=f[0], start=int(f[1]), end=int(f[2]), cons=te[0], strand=f[5],
+            # col 4 lists every subfamily with > half of the top support, comma-separated, in no fixed order
+            # (removeRedundantIns.sh), so a call names a set of consensuses, not one
+            names = [x.split(':')[0] for x in f[3].split(',')]
+            calls.append(dict(chrom=f[0], start=int(f[1]), end=int(f[2]), cons=names, strand=f[5],
                               freq=f[4], kind=f[6], support=f[7], raw=line.rstrip('\n')))
         elif fmt == 'melt':                   # VCF: CHROM POS ID REF ALT QUAL FILTER INFO FORMAT sample
             info = dict(kv.split('=', 1) if '=' in kv else (kv, '') for kv in f[7].split(';'))
@@ -29,7 +31,7 @@ def load_calls(path, fmt):
             pos = int(f[1]) - 1
             gt = f[9].split(':')[0] if len(f) > 9 else '?'
             calls.append(dict(chrom=f[0], start=pos, end=pos + (len(tsd) if tsd not in ('', 'null') else 0),
-                              cons=mei[0], strand=mei[3] if len(mei) > 3 else '?', freq=gt, kind=f[6],
+                              cons=[mei[0]], strand=mei[3] if len(mei) > 3 else '?', freq=gt, kind=f[6],
                               support=info.get('SR', '?'), raw='\t'.join(f[:8])[:200]))
     return calls
 
@@ -52,7 +54,7 @@ def main():
     calls = load_calls(a.calls, a.format)
     used = set()
     stat = collections.defaultdict(collections.Counter)
-    print('id\tcase\tzyg\tfound\tcall_start-end\texact_TSD\tcons_ok\tstrand_ok\tfreq_or_GT\ttype\tsupport')
+    print('id\tcase\tzyg\tfound\tcall_start-end\texact_TSD\tcons_ok\tstrand_ok\tfreq_or_GT\ttype\tsupport\tcall_cons\tdist')
     for t in truth:
         best = None
         for i, c in enumerate(calls):
@@ -67,12 +69,14 @@ def main():
         used.add(best)
         c = calls[best]
         exact = c['start'] == t['X'] and c['end'] == t['X'] + t['tsd']
+        cons_ok = t['cons'] in c['cons']
         s['found'] += 1
         s['exact_TSD'] += exact
-        s['cons_ok'] += c['cons'] == t['cons']
+        s['cons_ok'] += cons_ok
         s['strand_ok'] += c['strand'] == t['strand']
-        print(f"{t['id']}\t{t['case']}\t{t['zyg']}\tyes\t{c['start']}-{c['end']}\t{exact}\t{c['cons'] == t['cons']}\t"
-              f"{c['strand'] == t['strand']}\t{c['freq']}\t{c['kind']}\t{c['support']}")
+        print(f"{t['id']}\t{t['case']}\t{t['zyg']}\tyes\t{c['start']}-{c['end']}\t{exact}\t{cons_ok}\t"
+              f"{c['strand'] == t['strand']}\t{c['freq']}\t{c['kind']}\t{c['support']}\t{','.join(c['cons'])}\t"
+              f"{c['start'] - t['X']}")
     print('\ncase\tplanted\tfound\texact_TSD\tcons_ok\tstrand_ok')
     tot = collections.Counter()
     for k, s in stat.items():
@@ -91,7 +95,7 @@ def main():
                 if r[0] == c['chrom'] and int(r[1]) - 300 <= c['start'] <= int(r[2]) + 300:
                     what = f'reference copy {r[1]}-{r[2]}'
                     break
-        print(f"FALSE\t{c['chrom']}\t{c['start']}-{c['end']}\t{c['cons']}\t{c['strand']}\t{c['freq']}\t{c['kind']}\t{c['support']}\t{what}")
+        print(f"FALSE\t{c['chrom']}\t{c['start']}-{c['end']}\t{','.join(c['cons'])}\t{c['strand']}\t{c['freq']}\t{c['kind']}\t{c['support']}\t{what}")
 
 
 if __name__ == '__main__':
