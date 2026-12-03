@@ -22,6 +22,7 @@ simulate_discovery.py --haps H1.fa H2.fa --seed 1 --cov 20 -o DIR
   haplotypes of one assembled individual; truth then comes from comparing the haplotypes (SINE_orth_loc).
 """
 import argparse
+import gzip
 import os
 import random
 
@@ -50,6 +51,7 @@ def main():
     ap.add_argument('-o', '--out', required=True)
     ap.add_argument('--haps', nargs=2, metavar=('H1.fa', 'H2.fa'),
                     help='only simulate the reads, from two real haplotype FASTAs (toy genome and events skipped)')
+    ap.add_argument('--gz', action='store_true', help='with --haps: write R1.fq.gz, R2.fq.gz (gzip level 1)')
     a = ap.parse_args()
     if a.haps:
         return reads_only(a)
@@ -190,10 +192,15 @@ def main():
     print(f'{len(events)} new insertions, {len(dels)} deleted reference copies, {len(refbed)} reference copies, {k} pairs')
 
 
-def write_reads(rng, haps, cov, P):
-    """2x150 pairs, insert ~N(350,50) (min 200), 0.3 % substitutions; cov/2 per haplotype -> P('R1.fq'), P('R2.fq')."""
+def write_reads(rng, haps, cov, P, gz=False):
+    """2x150 pairs, insert ~N(350,50) (min 200), 0.3 % substitutions; cov/2 per haplotype -> P('R1.fq'), P('R2.fq')
+    (gz: R1.fq.gz, R2.fq.gz, gzip level 1; same reads)."""
     k = 0
-    with open(P('R1.fq'), 'w') as f1, open(P('R2.fq'), 'w') as f2:
+    if gz:
+        op = lambda f: gzip.open(P(f + '.gz'), 'wt', compresslevel=1)
+    else:
+        op = lambda f: open(P(f), 'w')
+    with op('R1.fq') as f1, op('R2.fq') as f2:
         for h, hs in enumerate(haps):
             for c, s in hs.items():
                 nfrag = int(cov / 2 * len(s) / 300)
@@ -233,7 +240,7 @@ def reads_only(a):
     rng = random.Random(a.seed)
     os.makedirs(a.out, exist_ok=True)
     haps = [read_fasta(f) for f in a.haps]
-    k = write_reads(rng, haps, a.cov, lambda f: os.path.join(a.out, f))
+    k = write_reads(rng, haps, a.cov, lambda f: os.path.join(a.out, f), gz=a.gz)
     sizes = ', '.join(f'{c} {len(s)}' for hs in haps for c, s in hs.items())
     print(f'reads from {a.haps[0]} + {a.haps[1]} ({sizes}), cov {a.cov} ({a.cov / 2} per haplotype): {k} pairs')
 
