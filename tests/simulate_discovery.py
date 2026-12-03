@@ -16,6 +16,10 @@ Writes in DIR:
   truth_deleted.tsv  reference copies removed in the sample (must not be called as new)
 Cases: unique (fresh, 0.5 % diverged), div5 (5 % diverged), trunc (5'-truncated), near_ref (insertion 20-40 bp from a
 reference copy), segdup (inside the duplicated block).
+
+simulate_discovery.py --haps H1.fa H2.fa --seed 1 --cov 20 -o DIR
+  only R1.fq, R2.fq: the same read model from two real haplotype sequences (cov/2 from each), e.g. the two
+  haplotypes of one assembled individual; truth then comes from comparing the haplotypes (SINE_orth_loc).
 """
 import argparse
 import os
@@ -44,7 +48,11 @@ def main():
     ap.add_argument('--chrom-len', type=int, default=600000)
     ap.add_argument('--ref-copies', type=int, default=150, help='old reference copies per chromosome')
     ap.add_argument('-o', '--out', required=True)
+    ap.add_argument('--haps', nargs=2, metavar=('H1.fa', 'H2.fa'),
+                    help='only simulate the reads, from two real haplotype FASTAs (toy genome and events skipped)')
     a = ap.parse_args()
+    if a.haps:
+        return reads_only(a)
     rng = random.Random(a.seed)
     os.makedirs(a.out, exist_ok=True)
     P = lambda f: os.path.join(a.out, f)
@@ -178,11 +186,17 @@ def main():
             hs[c] = s2
         haps.append(hs)
 
+    k = write_reads(rng, haps, a.cov, P)
+    print(f'{len(events)} new insertions, {len(dels)} deleted reference copies, {len(refbed)} reference copies, {k} pairs')
+
+
+def write_reads(rng, haps, cov, P):
+    """2x150 pairs, insert ~N(350,50) (min 200), 0.3 % substitutions; cov/2 per haplotype -> P('R1.fq'), P('R2.fq')."""
     k = 0
     with open(P('R1.fq'), 'w') as f1, open(P('R2.fq'), 'w') as f2:
         for h, hs in enumerate(haps):
             for c, s in hs.items():
-                nfrag = int(a.cov / 2 * len(s) / 300)
+                nfrag = int(cov / 2 * len(s) / 300)
                 for _ in range(nfrag):
                     L = max(200, int(rng.gauss(350, 50)))
                     p = rng.randrange(0, len(s) - L)
@@ -195,7 +209,33 @@ def main():
                     k += 1
                     f1.write(f'@f{k}_h{h}_{c}_{p}/1\n{r1}\n+\n{"I" * 150}\n')
                     f2.write(f'@f{k}_h{h}_{c}_{p}/2\n{r2}\n+\n{"I" * 150}\n')
-    print(f'{len(events)} new insertions, {len(dels)} deleted reference copies, {len(refbed)} reference copies, {k} pairs')
+    return k
+
+
+def read_fasta(path):
+    seqs, name, buf = {}, None, []
+    with open(path, encoding='utf-8') as f:
+        for line in f:
+            line = line.rstrip('\r\n')
+            if line.startswith('>'):
+                if name is not None:
+                    seqs[name] = ''.join(buf).upper()
+                name, buf = line[1:].split()[0], []
+            else:
+                buf.append(line)
+    if name is not None:
+        seqs[name] = ''.join(buf).upper()
+    return seqs
+
+
+def reads_only(a):
+    """--haps H1.fa H2.fa: the toy's reads from two real haplotype sequences (no toy genome, no planted events)."""
+    rng = random.Random(a.seed)
+    os.makedirs(a.out, exist_ok=True)
+    haps = [read_fasta(f) for f in a.haps]
+    k = write_reads(rng, haps, a.cov, lambda f: os.path.join(a.out, f))
+    sizes = ', '.join(f'{c} {len(s)}' for hs in haps for c, s in hs.items())
+    print(f'reads from {a.haps[0]} + {a.haps[1]} ({sizes}), cov {a.cov} ({a.cov / 2} per haplotype): {k} pairs')
 
 
 if __name__ == '__main__':
