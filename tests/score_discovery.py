@@ -6,7 +6,8 @@ score_discovery.py --truth DIR/truth.tsv --deleted DIR/truth_deleted.tsv --calls
 A call matches a planted insertion on the same chromosome when its start lies within --tol bp of the target site X.
 Reports per case: planted, found, exact TSD (call start == X and end == X+tsd), right consensus, right strand,
 frequency/genotype vs zygosity; then every unmatched call (false call) with what lies there (deleted reference copy,
-reference copy within 300 bp, nothing).
+reference copy within 300 bp, nothing). A second call within --tol of a matched truth site is listed as DUPLICATE,
+not as a false call. MELT POS is taken as the 0-based insertion point (VCF POS = the base before the insertion).
 """
 import argparse
 import collections
@@ -28,7 +29,9 @@ def load_calls(path, fmt):
             info = dict(kv.split('=', 1) if '=' in kv else (kv, '') for kv in f[7].split(';'))
             mei = info.get('MEINFO', '?,?,?,?').split(',')
             tsd = info.get('TSD', '')
-            pos = int(f[1]) - 1
+            # VCF POS of an insertion = 1-based base before it, so the 0-based insertion point is POS itself
+            # (matches TEMP2's 0-based start; on the hapctl control MELT POS == truth X at 24 found sites)
+            pos = int(f[1])
             gt = f[9].split(':')[0] if len(f) > 9 else '?'
             calls.append(dict(chrom=f[0], start=pos, end=pos + (len(tsd) if tsd not in ('', 'null') else 0),
                               # ALLCONS (added when merging per-consensus MELT VCFs at one site) lists every
@@ -85,8 +88,20 @@ def main():
         print(f"{k}\t{s['planted']}\t{s['found']}\t{s['exact_TSD']}\t{s['cons_ok']}\t{s['strand_ok']}")
         tot.update(s)
     print(f"ALL\t{tot['planted']}\t{tot['found']}\t{tot['exact_TSD']}\t{tot['cons_ok']}\t{tot['strand_ok']}")
-    false = [c for i, c in enumerate(calls) if i not in used]
-    print(f'\ncalls {len(calls)}, matched {len(used)}, false {len(false)}')
+    # a second call within --tol of an already matched truth site is a duplicate of that site, not a false call
+    dup, false = [], []
+    for i, c in enumerate(calls):
+        if i in used:
+            continue
+        near = [t['id'] for t in truth if t['chrom'] == c['chrom'] and abs(c['start'] - t['X']) <= a.tol]
+        if near:
+            dup.append((c, near))
+        else:
+            false.append(c)
+    print(f'\ncalls {len(calls)}, matched {len(used)}, duplicate {len(dup)}, false {len(false)}')
+    for c, near in dup:
+        print(f"DUPLICATE\t{c['chrom']}\t{c['start']}-{c['end']}\t{','.join(c['cons'])}\t{c['strand']}\t{c['freq']}\t"
+              f"{c['kind']}\t{c['support']}\tsecond call at truth {','.join(near)}")
     for c in false:
         what = 'nothing planted'
         for d in dels:
