@@ -31,7 +31,9 @@ def load_calls(path, fmt):
             pos = int(f[1]) - 1
             gt = f[9].split(':')[0] if len(f) > 9 else '?'
             calls.append(dict(chrom=f[0], start=pos, end=pos + (len(tsd) if tsd not in ('', 'null') else 0),
-                              cons=[mei[0]], strand=mei[3] if len(mei) > 3 else '?', freq=gt, kind=f[6],
+                              # ALLCONS (added when merging per-consensus MELT VCFs at one site) lists every
+                              # consensus called there, like TEMP2 col 4; otherwise MEINFO's single name
+                              cons=info['ALLCONS'].split('|') if 'ALLCONS' in info else [mei[0]], strand=mei[3] if len(mei) > 3 else '?', freq=gt, kind=f[6],
                               support=info.get('SR', '?'), raw='\t'.join(f[:8])[:200]))
     return calls
 
