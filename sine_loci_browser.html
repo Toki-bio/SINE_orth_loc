@@ -879,6 +879,19 @@ let nameSet = null;
   if (!urls.length) return;
   const progress = document.getElementById('loadProgress');
   progress.style.display = '';
+  if (location.protocol === 'file:') {
+    // Browsers do not let a page opened from disk (file://) read other local files by itself,
+    // so the bundle in the link cannot be fetched. Keep the link's selection (name, title, ref, type)
+    // and ask for the bundle through the Open Bundle picker; the selection then applies to it.
+    if (q.get('title')) document.title = q.get('title');
+    if (q.get('ref')) refFilter = q.get('ref');
+    try { if (q.getAll('type').length) setTypeFilter(q.getAll('type')); } catch (e) { /* applied after loading */ }
+    progress.style.color = '#c0392b';
+    progress.textContent = `Opened from disk: the browser cannot read the bundle by itself. Click 📦 Open Bundle and choose ` +
+      urls.map(u => u.split('/').pop()).join(', ') + ` (in ${urls.map(u => u.split('/').slice(0, -1).join('/') || '.').join(', ')}, ` +
+      `relative to this page)` + (nameSet ? `; then only ${[...nameSet].join(', ')} will be shown.` : '.');
+    return;
+  }
   const entries = [];
   try {
     for (const u of urls) {
